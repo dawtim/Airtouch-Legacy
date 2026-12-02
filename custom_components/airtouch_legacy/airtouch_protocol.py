@@ -36,7 +36,9 @@ class AirTouchFrame:
             raise ValueError("Empty controller response")
 
         start = data.rfind(b"\x66\xfa")
-        frame = data[start:] if start != -1 else data
+        if start == -1:
+            raise ValueError("Missing state header")
+        frame = data[start:]
 
         if len(frame) < LIVE_DAMPER_OFFSET + ZONE_COUNT:
             raise ValueError(f"State frame too short: {len(frame)}")
@@ -44,7 +46,9 @@ class AirTouchFrame:
         zones = []
         for i in range(ZONE_COUNT):
             raw_damper = frame[LIVE_DAMPER_OFFSET + i]
-            damper = max(0, min(100, int(raw_damper) * 10))
+            if raw_damper > 10:
+                raise ValueError(f"Invalid damper step for zone {i + 1}: {raw_damper}")
+            damper = int(raw_damper) * 10
             zones.append({
                 "id": i,
                 "damper_raw": int(raw_damper),

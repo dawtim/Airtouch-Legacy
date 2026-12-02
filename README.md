@@ -44,3 +44,14 @@ Damper values are interpreted as raw steps `0..10` and displayed as percentages 
 ## Note
 
 This build intentionally removes the zone switch write path because it was not validated.
+
+## v2.7.0 stability build (hardware testing pending)
+- Existing entity names and IDs preserved; rename in Home Assistant if desired.
+- Poll every 60 seconds; serialize polling and commands; read current state before writing.
+- Verify each relative step, stop on unexpected readback; never replay a write after failure.
+- Retry read-only requests once; reject missing header and out-of-range damper bytes.
+- No incoming checksum validation: frame format remains unverified.
+- Zone mapping: 1 Living/Dining, 2 Entry, 3 Theatre, 4 Master Bedroom, 5 Master Ensuite, 6 Office.
+- System 1: 1/4/5; System 2: 2/3/6 (inferred). No automatic airflow control.
+- Upgrade: back up existing folder, replace files, restart HA. Keep existing config entry and entity IDs. Roll back by restoring backup and restarting.
+- Test one 10% step first; each step may take ~1.7 seconds. Manual changes can still race with commands; no protocol-level atomicity.

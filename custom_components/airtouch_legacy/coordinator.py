@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 import logging
+import asyncio
 
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -14,12 +15,14 @@ class AirTouchCoordinator(DataUpdateCoordinator):
             hass,
             _LOGGER,
             name="AirTouch",
-            update_interval=timedelta(seconds=15),
+            update_interval=timedelta(seconds=60),
         )
         self.client = client
+        self.command_lock = asyncio.Lock()
 
     async def _async_update_data(self):
         try:
-            return await self.hass.async_add_executor_job(self.client.fetch_state)
+            async with self.command_lock:
+                return await self.hass.async_add_executor_job(self.client.fetch_state)
         except Exception as err:
             raise UpdateFailed(f"Error communicating with AirTouch controller: {err}") from err

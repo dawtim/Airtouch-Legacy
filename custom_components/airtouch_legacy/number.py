@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity
+from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN, ZONE_COUNT, MIN_DAMPER, MAX_DAMPER, DAMPER_STEP
 from .entity import AirTouchEntity
@@ -27,21 +28,22 @@ class AirTouchZoneDamper(AirTouchEntity, NumberEntity):
 
     @property
     def native_value(self):
-        zones = self.coordinator.data.get("zones", [])
+        zones = (self.coordinator.data or {}).get("zones", [])
         if self.zone_id >= len(zones):
-            return 0
+            return None
         return int(zones[self.zone_id]["damper"])
 
     async def async_set_native_value(self, value: float):
         target = max(0, min(100, int(value)))
-        current = int(self.native_value)
-        await self.hass.async_add_executor_job(
-            self._client.set_damper_absolute,
-            self.zone_id,
-            current,
-            target,
-        )
-        await self.coordinator.async_request_refresh()
+        try:
+            async with self.coordinator.command_lock:
+                state = await self.hass.async_add_executor_job(
+                    self._client.set_damper_absolute, self.zone_id, target
+                )
+                self.coordinator.async_set_updated_data(state)
+        except (OSError, ValueError) as err:
+            await self.coordinator.async_request_refresh()
+            raise HomeAssistantError(str(err)) from err
 
     @property
     def available(self):

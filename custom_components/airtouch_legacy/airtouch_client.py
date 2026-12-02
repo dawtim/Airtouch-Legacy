@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import socket
 import time
+import threading
 
 from .const import DEFAULT_PORT
 from .airtouch_protocol import AirTouchFrame
@@ -12,6 +13,7 @@ class AirTouchClient:
         self.host = host
         self.port = port
         self.sock = None
+        self._lock = threading.RLock()
 
     def connect(self) -> None:
         self.close()
@@ -20,12 +22,13 @@ class AirTouchClient:
         self.sock.connect((self.host, self.port))
 
     def close(self) -> None:
-        if self.sock:
-            try:
-                self.sock.close()
-            except OSError:
-                pass
-        self.sock = None
+        with self._lock:
+            if self.sock:
+                try:
+                    self.sock.close()
+                except OSError:
+                    pass
+            self.sock = None
 
     def ensure_connected(self) -> None:
         if self.sock is None:
@@ -41,12 +44,13 @@ class AirTouchClient:
     def read_frame(self, window: float = 1.5) -> bytes:
         self.ensure_connected()
         self.sock.settimeout(0.2)
-        deadline = time.time() + window
+        deadline = time.monotonic() + window
         chunks = []
-        while time.time() < deadline:
+        while time.monotonic() < deadline:
             try:
                 data = self.sock.recv(4096)
                 if not data:
+                    self.close()
                     break
                 chunks.append(data)
             except socket.timeout:
@@ -54,18 +58,35 @@ class AirTouchClient:
         return b"".join(chunks)
 
     def fetch_state(self) -> dict:
-        self.send_init()
-        data = self.read_frame()
-        return AirTouchFrame.parse_state(data)
+        with self._lock:
+            for attempt in range(2):
+                try:
+                    self.send_init()
+                    return AirTouchFrame.parse_state(self.read_frame())
+                except (OSError, ValueError):
+                    self.close()
+                    if attempt:
+                        raise
+                    time.sleep(0.5)
 
-    def step_damper(self, zone: int, direction: str) -> None:
-        self.send(AirTouchFrame.build_damper_step(zone, direction))
-
-    def set_damper_absolute(self, zone: int, current_percent: int, target_percent: int) -> None:
-        current_step = max(0, min(10, int(current_percent) // 10))
-        target_step = max(0, min(10, int(target_percent) // 10))
-        direction = "up" if target_step > current_step else "down"
-        count = abs(target_step - current_step)
-        for _ in range(count):
-            self.step_damper(zone, direction)
-            time.sleep(0.15)
+    def set_damper_absolute(self, zone: int, target_percent: int) -> dict:
+        if zone not in range(6) or target_percent not in range(0, 101, 10):
+            raise ValueError("Invalid zone or target")
+        with self._lock:
+            try:
+                state = self.fetch_state()
+                for _ in range(10):
+                    current = state["zones"][zone]["damper"]
+                    if current == target_percent:
+                        return state
+                    direction = "up" if target_percent > current else "down"
+                    expected = current + (10 if direction == "up" else -10)
+                    self.send(AirTouchFrame.build_damper_step(zone, direction))
+                    time.sleep(0.15)
+                    state = self.fetch_state()
+                    if state["zones"][zone]["damper"] != expected:
+                        raise ValueError("Unexpected damper readback; stopped without replaying command")
+                return state
+            except (OSError, ValueError):
+                self.close()
+                raise
