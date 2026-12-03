@@ -17,7 +17,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     port = entry.data.get("port", 8899)
 
     client = AirTouchClient(host, port)
-    coordinator = AirTouchCoordinator(hass, client)
+    coordinator = AirTouchCoordinator(hass, client, entry.options)
     try:
         await coordinator.async_config_entry_first_refresh()
     except Exception:
@@ -31,7 +31,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     }
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_reload))
     return True
+
+
+async def _reload(hass, entry):
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

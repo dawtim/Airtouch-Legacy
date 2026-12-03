@@ -55,3 +55,12 @@ This build intentionally removes the zone switch write path because it was not v
 - System 1: 1/4/5; System 2: 2/3/6 (inferred). No automatic airflow control.
 - Upgrade: back up existing folder, replace files, restart HA. Keep existing config entry and entity IDs. Roll back by restoring backup and restarting.
 - Test one 10% step first; each step may take ~1.7 seconds. Manual changes can still race with commands; no protocol-level atomicity.
+
+## v2.8.0 experimental supplementary spill management
+Disabled by default. Six protocol-validated zones only. Existing entity IDs retained; rename through HA. Configure via integration options. Systems JSON is a list of objects with `weights` (zone number strings mapped to calibrated capacity), `minimum` (same units), and `spill` (ordered zone numbers). Example ONLY, not commissioned values:
+
+```json
+[{"weights":{"1":60,"4":30,"5":10},"minimum":35,"spill":[1]},{"weights":{"2":30,"3":40,"6":30},"minimum":35,"spill":[3]}]
+```
+
+Weights are a linear approximation, not measured airflow. A spill can close to zero if other requested openings meet the target. If configured spill capacity is insufficient, the allocation raises an error and refuses the requested change; it does not shut down the AC. Native protection must remain independent. This experimental version applies protection even when AC is off; no climate-state link yet. Polling detects wall changes only at intervals, and cannot distinguish a manual request equal to the current forced position. Requested positions are in memory only and initialized from controller readback on restart. Automatic reductions wait for the configured delay and next poll. No zone on/off writes; zero is a damper request, not verified physical closure. A failed command may leave partial changes; inspect the controller. Do not use as a safety interlock. Existing 60-second default polling retained; configure as appropriate. Test with AC off first. No live hardware or HA runtime testing performed. GitHub documentation URL in manifest remains a placeholder until repository is created.

@@ -34,13 +34,9 @@ class AirTouchZoneDamper(AirTouchEntity, NumberEntity):
         return int(zones[self.zone_id]["damper"])
 
     async def async_set_native_value(self, value: float):
-        target = max(0, min(100, int(value)))
+        target = max(0, min(100, int(round(value / 10)) * 10))
         try:
-            async with self.coordinator.command_lock:
-                state = await self.hass.async_add_executor_job(
-                    self._client.set_damper_absolute, self.zone_id, target
-                )
-                self.coordinator.async_set_updated_data(state)
+            await self.coordinator.async_set_damper(self.zone_id, target)
         except (OSError, ValueError) as err:
             await self.coordinator.async_request_refresh()
             raise HomeAssistantError(str(err)) from err
